@@ -67,7 +67,7 @@ function combos(){const a=S.combos.filter(c=>c.active);
 
 function cartView(){const L=cartLines();
  if(!L.length&&!S.mine.length)return '<div style="text-align:center;padding:40px 0"><div class="em">🧾</div><b>No orders yet</b><div class="mute">Items you add will appear here.</div></div>';
- let h=L.length?`<h2 style="margin-top:4px">Your cart</h2><div class="card">${L.map(l=>`<div class="row"><span>${esc(l.n)}${l.oos?' <b style="color:#b3261e;font-size:12px">· Out of stock</b>':''}</span><span>${l.q} × ${m(l.p)} <button class="btn sm ghost" data-a="rm" data-k="${l.k}" aria-label="One less">−</button> <button class="btn sm ghost" data-a="rmall" data-k="${l.k}" aria-label="Remove from cart">Remove</button></span></div>`).join('')}
+ let h=L.length?`<h2 style="margin-top:4px">Your cart</h2><div class="card">${L.map(l=>`<div class="cl"><div class="cln"><b>${esc(l.n)}</b>${l.oos?'<span class="clo">Out of stock</span>':''}<span class="mute">${m(l.p)} each</span></div><b class="clt">${m(l.p*l.q)}</b><div class="cq"><button data-a="rm" data-k="${l.k}" aria-label="One less">−</button><b>${l.q}</b><button data-a="add" data-k="${l.k}" aria-label="One more">+</button></div><button class="clx" data-a="rmall" data-k="${l.k}" aria-label="Remove ${esc(l.n)} from cart">Remove</button></div>`).join('')}
  <hr><div class="row"><b>Total</b><b>${m(total())}</b></div></div>
  <h2>Delivery details</h2><p class="mute">🛵 Delivery: ${esc(S.contact.delivery||'1–3 days')}</p><label>Full name</label><input id="cn" value="${esc(prof.name)}"><label>Phone</label><input id="cp" type="tel" value="${esc(prof.phone)}">
  <label>State / Region</label><input id="cr" value="${esc(prof.region)}"><label>Address</label><textarea id="ca" rows="2">${esc(prof.address)}</textarea>
