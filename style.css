@@ -146,3 +146,13 @@ html,body{touch-action:manipulation;-webkit-text-size-adjust:100%}
 .cvlist .cc{flex:none;width:auto;margin-bottom:10px}
 .pimg .qb{position:absolute;top:6px;left:6px;z-index:2;background:var(--wine);color:#fff;font:700 12px/1 sans-serif;padding:3px 8px;border-radius:10px}
 .cc .lgo{margin-top:2px}
+
+/* Cancel-order sheet */
+.cxm{z-index:300}
+.cxl{display:flex;flex-direction:column;gap:6px;margin:8px 0 10px}
+.cxo{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit;font-size:14px;cursor:pointer}
+.cxo i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--mute);box-sizing:border-box}
+.cxo.on{border-color:var(--wine);background:color-mix(in srgb,var(--wine) 10%,var(--card))}
+.cxo.on i{border-color:var(--wine);background:radial-gradient(var(--wine) 0 45%,transparent 50%)}
+.cxm .btn{display:block;width:100%;max-width:none}
+.cxm .btn[disabled]{opacity:.6}

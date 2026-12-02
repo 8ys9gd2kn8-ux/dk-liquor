@@ -5,6 +5,22 @@ const CUR='$',CATS=['Red','White','Rosé','Sparkling','Spirits','Other'],STAT=['
 const EM={Red:'🍷',White:'🥂',Rosé:'🌸',Sparkling:'🍾',Spirits:'🥃',Other:'🍇'};
 let db=null,uid=null,isAdmin=false,asCust=false,tab='shop',cat='All',aged=true,modal=null,detail=null,dq=1,resetSc=false,topNext=false,brandF=null,popC=null,catsOpen=false,ord=null,peek=null,held=false,srch='',prof={name:'',phone:'',region:'',address:''},msg='',regionF='All';
 const S={products:[],combos:[],promos:[],ads:[],categories:[],contact:{},theme:{},orders:[],mine:[]},cart={};
+/* CART PERSISTENCE: the cart is kept in this browser until the customer removes the items or places the order */
+const CART_KEY='dk_cart_v1_'+APP_MODE;
+function saveCart(){try{if(Object.keys(cart).length)localStorage.setItem(CART_KEY,JSON.stringify(cart));else localStorage.removeItem(CART_KEY)}catch(e){}}
+function loadCart(){try{const o=JSON.parse(localStorage.getItem(CART_KEY)||'{}');for(const k in cart)delete cart[k];for(const [k,q] of Object.entries(o||{})){const n=Math.floor(+q);if(/^[pc]:.+/.test(k)&&n>0)cart[k]=n}}catch(e){}}
+loadCart();
+window.addEventListener('storage',e=>{if(e.key===CART_KEY){loadCart();softRender()}});
+/* CANCELLING AN ORDER */
+const CXR=['Changed my mind','Ordered by mistake','Need to change items, quantity or address','Delivery would take too long','Found a better price elsewhere','Payment or budget problem','Other'];
+const CANCELABLE=['New','Confirmed'];
+let cxl=null;
+const KEEP_IDS=['cn','cp','cr','ca','sp','sw','sm','sh','sd','pn','pp','pr','pa','cxn'];
+const seen={};
+function pruneCart(){if(!seen.products||!seen.combos)return;let n=0;
+ for(const k of Object.keys(cart)){const [t,id]=k.split(':');if(!(t==='p'?P(id):S.combos.find(x=>x.id===id))){delete cart[k];n++}}
+ if(n)msg='Some items in your cart are no longer sold and were removed.'}
+const cxText=o=>o.cancelReason?o.cancelReason+(o.cancelNote?' \u2014 \u201c'+o.cancelNote+'\u201d':''):'';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const m=n=>'UGX '+Math.round(n).toLocaleString('en-US');
@@ -16,8 +32,8 @@ const P=id=>S.products.find(p=>p.id===id);
 const admin=()=>isAdmin&&!asCust;
 
 function cartLines(){return Object.entries(cart).map(([k,q])=>{const [t,id]=k.split(':');
- if(t==='p'){const p=P(id);return p&&{k,n:p.name,q,p:fin(p)}}
- const c=S.combos.find(x=>x.id===id);return c&&{k,n:'Combo: '+c.name,q,p:cfin(c),it:(c.items||[]).map(i=>({n:(P(i.id)||{}).name||'Item',q:i.q}))}}).filter(Boolean)}
+ if(t==='p'){const p=P(id);return p&&{k,n:p.name,q,p:fin(p),oos:p.inStock===false}}
+ const c=S.combos.find(x=>x.id===id);return c&&{k,n:'Combo: '+c.name,q,p:cfin(c),oos:c.active===false,it:(c.items||[]).map(i=>({n:(P(i.id)||{}).name||'Item',q:i.q}))}}).filter(Boolean)}
 const total=()=>cartLines().reduce((s,l)=>s+l.p*l.q,0);
 
 function prodCard(p){const d=pct(p),out=p.inStock===false,q=cart['p:'+p.id]||0;return `<div class="prow" data-a="detail" data-id="${p.id}"><div class="pi"><b>${esc(p.name)}</b><div class="mute">${esc(p.desc||'')}</div><div class="mute">${esc(p.category)}${p.origin?' · '+esc(p.origin):''}</div><div class="price">${m(fin(p))} ${d?`<span class="old">${m(p.price)}</span> <span class="badge">-${d}%</span>`:''}</div></div><div class="pimg">${p.img?`<img src="${p.img}" alt="">`:(EM[p.category]||'🍷')}${out?'<i class="soldout">Sold out</i>':`<button class="plus ${q?'on':''}" data-a="add" data-k="p:${p.id}">${q||'+'}</button>`}</div></div>`}
@@ -51,15 +67,17 @@ function combos(){const a=S.combos.filter(c=>c.active);
 
 function cartView(){const L=cartLines();
  if(!L.length&&!S.mine.length)return '<div style="text-align:center;padding:40px 0"><div class="em">🧾</div><b>No orders yet</b><div class="mute">Items you add will appear here.</div></div>';
- let h=L.length?`<h2 style="margin-top:4px">Your cart</h2><div class="card">${L.map(l=>`<div class="row"><span>${esc(l.n)}</span><span>${l.q} × ${m(l.p)} <button class="btn sm ghost" data-a="rm" data-k="${l.k}">−</button></span></div>`).join('')}
+ let h=L.length?`<h2 style="margin-top:4px">Your cart</h2><div class="card">${L.map(l=>`<div class="row"><span>${esc(l.n)}${l.oos?' <b style="color:#b3261e;font-size:12px">· Out of stock</b>':''}</span><span>${l.q} × ${m(l.p)} <button class="btn sm ghost" data-a="rm" data-k="${l.k}" aria-label="One less">−</button> <button class="btn sm ghost" data-a="rmall" data-k="${l.k}" aria-label="Remove from cart">Remove</button></span></div>`).join('')}
  <hr><div class="row"><b>Total</b><b>${m(total())}</b></div></div>
  <h2>Delivery details</h2><p class="mute">🛵 Delivery: ${esc(S.contact.delivery||'1–3 days')}</p><label>Full name</label><input id="cn" value="${esc(prof.name)}"><label>Phone</label><input id="cp" type="tel" value="${esc(prof.phone)}">
  <label>State / Region</label><input id="cr" value="${esc(prof.region)}"><label>Address</label><textarea id="ca" rows="2">${esc(prof.address)}</textarea>
  <button class="btn" data-a="order">Place order</button>`:'';
- if(S.mine.length)h+=`<h2>My orders</h2>`+[...S.mine].reverse().map(o=>`<div class="card" style="margin-bottom:8px"><div class="row"><b>${m(o.total)}</b><span class="st">${o.status}</span></div><div class="mute">${new Date(o.ts).toLocaleDateString()} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>${wa()?`<a href="${wa('Hello D&K Beverages, I need help with my order #'+o.id.slice(-6))}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:''}</div>`).join('');
+ if(S.mine.length)h+=`<h2>My orders</h2>`+[...S.mine].reverse().map(o=>`<div class="card" style="margin-bottom:8px"><div class="row"><b>${m(o.total)}</b><span class="st">${o.status}</span></div><div class="mute">${new Date(o.ts).toLocaleDateString()} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>${o.status==='Cancelled'&&o.cancelReason?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(cxText(o))}</div>`:''}<div class="row" style="margin-top:6px">${wa()?`<a href="${wa('Hello D&K Beverages, I need help with my order #'+o.id.slice(-6))}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:'<span></span>'}${CANCELABLE.includes(o.status)?`<button class="btn sm ghost" data-a="cxopen" data-o="${o.id}">Cancel order</button>`:''}</div></div>`).join('');
  return h}
 
 /* ADMIN */
+function cxStats(all){const c=all.filter(o=>o.cancelReason);if(!c.length)return '';const by={};c.forEach(o=>{by[o.cancelReason]=(by[o.cancelReason]||0)+1});
+ return `<div class="card"><b>Why customers cancel</b> <span class="mute">(${c.length} cancelled with a reason)</span><div style="margin-top:8px">${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`<div class="row"><span>${esc(r)}</span><b>${n}</b></div><div style="height:6px;border-radius:4px;background:var(--line);margin:3px 0 9px"><i style="display:block;height:100%;width:${Math.round(n/c.length*100)}%;background:var(--wine);border-radius:4px"></i></div>`).join('')}</div></div>`}
 function aOrders(){
  const all=[...S.orders].sort((a,b)=>b.ts-a.ts);
  const regs=['All',...new Set(all.map(o=>o.region))];
@@ -67,10 +85,11 @@ function aOrders(){
  return `<div class="stats"><div class="card"><b>${all.filter(o=>o.status==='New').length}</b><span class="mute">New</span></div>
  <div class="card"><b>${all.length}</b><span class="mute">Orders</span></div>
  <div class="card"><b>${m(all.filter(o=>o.status!=='Cancelled').reduce((s,o)=>s+o.total,0))}</b><span class="mute">Revenue</span></div></div>
- <label>Filter by region</label><select data-a="region">${regs.map(r=>`<option ${r===regionF?'selected':''}>${esc(r)}</option>`).join('')}</select>
+ ${cxStats(all)}<label>Filter by region</label><select data-a="region">${regs.map(r=>`<option ${r===regionF?'selected':''}>${esc(r)}</option>`).join('')}</select>
  <div class="list">${L.map(o=>`<div class="card" data-a="openord" data-u="${o.uid}" data-o="${o.id}" style="cursor:pointer"><div class="row"><b>${esc(o.name)}</b><b>${m(o.total)}</b></div><div style="color:var(--wine);font-weight:600;font-size:13px">Tap to open order ›</div>
  <div class="mute">${esc(o.region)} · ${esc(o.phone)}<br>${esc(o.address)}</div>
  <div class="mute">${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>
+ ${o.cancelReason?`<div style="color:#b3261e;font-size:13px;margin:4px 0">❌ Cancelled by customer: ${esc(cxText(o))}</div>`:''}
  <select data-a="status" data-u="${o.uid}" data-o="${o.id}">${STAT.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join('')||'<p class="mute">No orders yet.</p>'}</div>`}
 
 function aProducts(){return `<div class="row"><h2>Products</h2><button class="btn sm" data-a="editP">+ Add</button></div>
@@ -197,6 +216,7 @@ function orderView(){const o=S.orders.find(x=>x.id===ord.o),d=o&&{id:o.uid};if(!
  <h3>Items to pack (${n})</h3>
  ${o.lines.map(l=>`<div class="row spec"><span><b>${l.q}×</b> ${esc(l.n)}<span class="mute"> @ ${m(l.p)}</span></span><b>${m(l.p*l.q)}</b></div>${l.it?`<div class="mute" style="margin:4px 0 6px 20px">Includes: ${l.it.map(i=>(i.q*l.q)+'× '+esc(i.n)).join(', ')}</div>`:''}`).join('')}
  <div class="row" style="margin-top:14px"><b>Total</b><b style="font-size:20px">${m(o.total)}</b></div>
+ ${o.cancelReason?`<h3>Cancellation</h3><div class="pbox" style="color:#b3261e"><b>Reason:</b> ${esc(o.cancelReason)}${o.cancelNote?`<div style="margin-top:4px">“${esc(o.cancelNote)}”</div>`:''}<div class="mute">${o.cancelledAt?new Date(o.cancelledAt).toLocaleString():''}</div></div>`:''}
  <h3>Order status</h3><select data-a="status" data-u="${d.id}" data-o="${o.id}">${STAT.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select>
  <button class="btn ghost" data-a="closeord">Back to orders</button></div></div>`}
 
@@ -330,6 +350,13 @@ function field(f,v){const val=v[f.k]??f.d??'';
  if(f.t==='check')return `<label class="chk"><input type="checkbox" data-f="${f.k}" ${val!==false&&val!==''?'checked':''}> ${f.l}</label>`;
  if(f.t==='text')return `<label>${f.l}</label><textarea rows="2" data-f="${f.k}">${esc(val)}</textarea>`;
  return `<label>${f.l}</label><input data-f="${f.k}" type="${f.t||'text'}" step="any" value="${esc(val)}">`}
+function cancelView(){if(!cxl)return '';const o=S.mine.find(x=>x.id===cxl.o);if(!o)return '';
+ return `<div class="modal cxm"><div class="sheet"><h2 style="margin-top:0">Cancel order #${esc(o.id.slice(-6))}?</h2>
+ <p class="mute">${m(o.total)} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</p><p>Please tell us why. It helps us serve you better.</p>
+ <div class="cxl">${CXR.map((r,i)=>`<button type="button" class="cxo ${cxl.reason===r?'on':''}" data-a="cxr" data-i="${i}"><i></i>${esc(r)}</button>`).join('')}</div>
+ <label>${cxl.reason==='Other'?'Tell us more (required)':'Anything else you would like to add? (optional)'}</label><textarea id="cxn" rows="2" maxlength="300">${esc(cxl.note)}</textarea>
+ ${cxl.err?`<div class="banner" style="background:#b3262e;margin-top:8px">${esc(cxl.err)}</div>`:''}
+ <button class="btn red" style="margin-top:10px" data-a="cxgo" ${cxl.busy?'disabled':''}>${cxl.busy?'Cancelling…':'Confirm cancellation'}</button><button class="btn ghost" style="margin-top:8px" data-a="cxclose">Keep my order</button></div></div>`}
 function openForm(col,title,fields,v,extra){modal={col,title,fields,v,extra}}
 function modalView(){if(!modal)return '';const {title,fields,v,extra}=modal;
  return `<div class="modal"><div class="sheet"><h2 style="margin-top:0">${title}</h2>${fields.map(f=>field(f,v)).join('')}${extra?extra():''}
@@ -339,18 +366,18 @@ function render(){
  applyTheme();
  S.products.forEach(p=>{p.category=normCat(p.category)});
  const A=admin();
- const tabs=A?[['orders','Orders'],['products','Products'],['posters','Posters'],['combos','Combos'],['promos','Promotions'],['ads','Ads'],['settings','Settings']]:[['shop','Home'],['discover','Discover'],['combos','Combos'],['profile','Profile'],['cart','Orders'+(Object.keys(cart).length?` (${Object.values(cart).reduce((a,b)=>a+b,0)})`:'')]];
+const tabs=A?[['orders','Orders'],['products','Products'],['posters','Posters'],['combos','Combos'],['promos','Promotions'],['ads','Ads'],['settings','Settings']]:[['shop','Home'],['discover','Discover'],['combos','Combos'],['profile','Profile'],['cart','Orders'+(Object.keys(cart).length?` (${Object.values(cart).reduce((a,b)=>a+b,0)})`:'')]];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
  let body='';
  if(!aged&&!A)body=`<div class="modal" style="align-items:center"><div class="sheet" style="border-radius:16px;text-align:center"><img src="${LOGO}" alt="D&amp;K Beverages" style="width:120px;height:120px;border-radius:50%;margin-bottom:8px"><h2>Are you of legal drinking age?</h2><p class="mute">This shop sells alcohol. You must be of legal drinking age in your country.</p><button class="btn" data-a="age">Yes, enter</button></div></div>`;
  else if(!db)body='<main><p class="mute">'+esc(window.CONNECT_ERR||'Connecting to the shop…')+'</p></main>';
  else body=`<div class="tabs ${A?'':'cust'}">${tabs.map(t=>`<button class="tab ${t[0]===tab?'on':''}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join('')}</div><main class="${attOn()?'hasatt':''}">${msg?`<div class="banner">${esc(msg)}</div>`:''}
  ${A?{orders:aOrders,products:aProducts,posters:aPosters,combos:aCombos,promos:aPromos,ads:aAds,settings:aSettings}[tab]():{shop,combos,discover,profile,cart:cartView}[tab]()}</main>`;
- const keep=['cn','cp','cr','ca','sp','sw','sm','sh','sd','pn','pp','pr','pa'].map(i=>$('#'+i)?.value);const scs=[...document.querySelectorAll('.full')].map(e=>e.scrollTop);const wy=window.scrollY,hs=['.cats','.hero','.rel','.tabs','.adtrack','.crow'].map(s=>[...document.querySelectorAll(s)].map(e=>e.scrollLeft));
+ saveCart();const ae=document.activeElement,aid=ae&&ae.id,asel=ae&&ae.selectionStart;const keep=KEEP_IDS.map(i=>$('#'+i)?.value);const scs=[...document.querySelectorAll('.full')].map(e=>e.scrollTop);const wy=window.scrollY,hs=['.cats','.hero','.rel','.tabs','.adtrack','.crow'].map(s=>[...document.querySelectorAll(s)].map(e=>e.scrollLeft));
  if(orbitCtl&&orbitCtl.el.parentNode)orbitCtl.el.remove();
  $('#app').innerHTML=`${isAdmin?`<div class="admin-bar"><span>${asCust?'Previewing as customer':'Admin mode'}</span><span style="display:flex;gap:6px"><button data-a="toggle">${asCust?'Back to admin':'View as customer'}</button><button data-a="signout">Sign out</button></span></div>`:''}
- <div class="stick">${promoBar()}<header><div style="display:flex;align-items:center;gap:10px"><img class="hlogo" src="${LOGO}" alt="" style="width:38px;height:38px;border-radius:50%"><h1>D&amp;K Beverages</h1></div><span class="mute">Wines, spirits, mixers &amp; more, nationwide</span>${attHtml()}</header></div>${body}${modalView()}${cv.length&&!admin()?collectionView():''}${detail?detailView():''}${peek&&!detail?peekView():''}${ord&&admin()?orderView():''}`;
- ['cn','cp','cr','ca','sp','sw','sm','sh','sd','pn','pp','pr','pa'].forEach((i,n)=>{if($('#'+i)&&keep[n])$('#'+i).value=keep[n]});{const fl=[...document.querySelectorAll('.full')];fl.forEach((e,i)=>{e.scrollTop=(resetSc&&i===fl.length-1)?0:(scs[i]||0)});resetSc=false}window.scrollTo(0,topNext?0:wy);topNext=false;['.cats','.hero','.rel','.tabs','.adtrack','.crow'].forEach((s,i)=>{document.querySelectorAll(s).forEach((e,j)=>{e.scrollLeft=hs[i][j]||0})});
+ <div class="stick">${promoBar()}<header><div style="display:flex;align-items:center;gap:10px"><img class="hlogo" src="${LOGO}" alt="" style="width:38px;height:38px;border-radius:50%"><h1>D&amp;K Beverages</h1></div><span class="mute">Wines, spirits, mixers &amp; more, nationwide</span>${attHtml()}</header></div>${body}${modalView()}${cancelView()}${cv.length&&!admin()?collectionView():''}${detail?detailView():''}${peek&&!detail?peekView():''}${ord&&admin()?orderView():''}`;
+ KEEP_IDS.forEach((i,n)=>{if($('#'+i)&&keep[n])$('#'+i).value=keep[n]});if(aid&&KEEP_IDS.includes(aid)&&$('#'+aid)){const e=$('#'+aid);e.focus({preventScroll:true});try{e.setSelectionRange(asel,asel)}catch(_){}}{const fl=[...document.querySelectorAll('.full')];fl.forEach((e,i)=>{e.scrollTop=(resetSc&&i===fl.length-1)?0:(scs[i]||0)});resetSc=false}window.scrollTo(0,topNext?0:wy);topNext=false;['.cats','.hero','.rel','.tabs','.adtrack','.crow'].forEach((s,i)=>{document.querySelectorAll(s).forEach((e,j)=>{e.scrollLeft=hs[i][j]||0})});
  mountOrbitSlot();popC=null;if(!A&&db&&aged)$('#app').insertAdjacentHTML('beforeend',navHtml());
  if(!A&&db&&aged&&wa())$('#app').insertAdjacentHTML('beforeend',`<a class="fab ${tab==='shop'&&Object.keys(cart).length?'up':''}" href="${wa()}" target="_blank" rel="noopener">💬 Chat with us</a>`);
  if(!A&&tab==='shop'&&Object.keys(cart).length)$('#app').insertAdjacentHTML('beforeend',`<div class="cartbar"><button class="btn" data-a="tab" data-v="cart">View cart · ${m(total())}</button></div>`);
@@ -375,6 +402,18 @@ document.addEventListener('click',async ev=>{
  else if(a==='toggle'){asCust=!asCust;tab=asCust?'shop':'orders'}
  else if(a==='add'){cart[d.k]=(cart[d.k]||0)+1}
  else if(a==='rm'){cart[d.k]--;if(cart[d.k]<=0)delete cart[d.k]}
+ else if(a==='rmall'){delete cart[d.k]}
+ else if(a==='cxopen'){cxl={o:d.o,reason:'',note:'',err:'',busy:false}}
+ else if(a==='cxclose'){cxl=null}
+ else if(a==='cxr'){if(cxl){cxl.reason=CXR[+d.i]||'';cxl.err=''}}
+ else if(a==='cxgo'){const c=cxl;if(!c||c.busy)return;
+  if(!c.reason)c.err='Please choose a reason.';
+  else if(c.reason==='Other'&&!c.note.trim())c.err='Please tell us a little more.';
+  else{c.err='';c.busy=true;render();
+   try{const {error}=await window._sb.rpc('cancel_order',{p_id:c.o,p_reason:c.reason,p_note:c.note.trim()});if(error)throw error;
+    const o=S.orders.find(x=>x.id===c.o);if(o)Object.assign(o,{status:'Cancelled',cancelReason:c.reason,cancelNote:c.note.trim(),cancelledAt:Date.now(),cancelledBy:'customer'});
+    if(cxl===c)cxl=null;msg='Your order was cancelled. Thank you for telling us why.'}
+   catch(e){c.busy=false;const t=String(e&&(e.message||e.code)||'');c.err=/no longer/i.test(t)?'This order can no longer be cancelled here. Please contact the shop.':/cancel_order|PGRST202|schema cache/i.test(t)?'Cancelling is not switched on yet. Please contact the shop.':'Could not cancel. Please check your connection and try again.'}}}
  else if(a==='close'){modal=null}
  else if(a==='detail'){detail=d.id;dq=1;resetSc=true;peek=null}
  else if(a==='dqm'){dq=Math.max(1,dq-1)}
@@ -402,6 +441,7 @@ document.addEventListener('click',async ev=>{
  else if(a==='order'){
   const o={name:$('#cn').value.trim(),phone:$('#cp').value.trim(),region:$('#cr').value.trim(),address:$('#ca').value.trim()};
   if(Object.values(o).some(x=>!x)){msg='Please fill in all delivery details.';render();return}
+  const bad=cartLines().filter(l=>l.oos);if(bad.length){msg='Please remove out-of-stock items before ordering: '+bad.map(l=>l.n).join(', ');render();return}
   const lines=cartLines().map(l=>l.it?{n:l.n,q:l.q,p:l.p,it:l.it}:{n:l.n,q:l.q,p:l.p});
   await guard(async()=>{await db.collection('orders').add({uid,ts:Date.now(),...o,lines,total:total(),status:'New'});for(const k in cart)delete cart[k];msg='Order placed! The shop will contact you shortly.'});
  }
@@ -420,6 +460,7 @@ document.addEventListener('click',async ev=>{
    await db.collection('promos').add({title:'Welcome offer',pct:10,scope:'All',active:true})})}
  render();
 });
+document.addEventListener('input',e=>{if(e.target.id==='cxn'&&cxl)cxl.note=e.target.value});
 document.addEventListener('change',async ev=>{const e=ev.target;
  if(e.id==='imgf'&&e.files[0]){const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,(+e.dataset.max||480)/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);modal.v.img=c.toDataURL('image/jpeg',.78);$('#imgprev').innerHTML=`<img src="${modal.v.img}" style="width:100%;max-height:160px;object-fit:contain;border-radius:10px">`};im.src=r.result};r.readAsDataURL(e.files[0]);return}
  if(e.dataset.a==='region'){regionF=e.value;render()}
@@ -451,10 +492,6 @@ function loginView(sb,err){
  $('#lb').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 
 /* BOOT */
-/* A QR code / shared link like  <shop>/#product=<id>  opens that product straight away */
-let pendingProd=(/[#&]product=([\w.~%-]+)/.exec(location.hash)||[])[1]||null;if(pendingProd){try{pendingProd=decodeURIComponent(pendingProd)}catch(e){}}
-const openProdFromLink=()=>{if(!pendingProd||isAdmin)return;if(P(pendingProd)){detail=pendingProd;pendingProd=null;dq=1;resetSc=true;peek=null;tab='shop';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}};
-window.addEventListener('hashchange',()=>{const mm=/[#&]product=([\w.~%-]+)/.exec(location.hash);if(mm&&!isAdmin){try{pendingProd=decodeURIComponent(mm[1])}catch(e){pendingProd=mm[1]}openProdFromLink();render()}});
 let rq=0;const softRender=()=>{if(rq)return;rq=requestAnimationFrame(()=>{rq=0;render()})};
 const need=new Set(['products','combos','promos','ads','categories','contact','theme','orders']);
 const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
@@ -473,7 +510,7 @@ const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
   }else if(!session){const r=await sb.auth.signInAnonymously();session=r.data&&r.data.session}
   uid=session?session.user.id:'guest';
   db=makeDb(sb);
-  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='categories')syncCats();if(c==='products')openProdFromLink();softRender();got(c)},()=>{got(c)}));
+  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='categories')syncCats();seen[c]=1;pruneCart();softRender();got(c)},()=>{got(c)}));
   db.collection('settings').doc('contact').onSnapshot(s=>{S.contact=s.exists?s.data():{};softRender();got('contact')},()=>{got('contact')});
   db.collection('settings').doc('theme').onSnapshot(s=>{S.theme=s.exists?s.data():{};softRender();got('theme')},()=>{got('theme')});
   db.collection('orders').onSnapshot(s=>{S.orders=s.docs.map(d=>({id:d.id,...d.data()}));S.mine=S.orders.filter(o=>o.uid===uid).sort((a,b)=>a.ts-b.ts);softRender();got('orders')},()=>{got('orders')});

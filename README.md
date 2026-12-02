@@ -40,3 +40,9 @@ What you get
 - Anyone can place a fake order. Watch for spam. A phone call to confirm orders is a good habit.
 - Keep your admin passwords private. If staff leave, delete their user in Authentication -> Users.
 - Data you entered in the Claude preview version does not carry over. Re-add your products.
+
+## Updating an existing shop: cart memory and order cancellation
+1. Upload the new `app.js`, `style.css`, `index.html` and `admin.html` to GitHub (replace the old ones).
+2. In Supabase open **SQL Editor -> New query**, paste everything from `supabase/supabase-cancel-orders.sql` and **Run** (once). Without this step the Cancel button shows "Cancelling is not switched on yet".
+- A customer's cart is now remembered on their phone until they remove the items or place the order.
+- Customers can cancel an order while it is **New** or **Confirmed** and must choose a reason. Admins see the reason on each order and a "Why customers cancel" summary at the top of **Orders**.
