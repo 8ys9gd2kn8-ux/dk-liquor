@@ -43,6 +43,11 @@ function prodCardOld(p){const d=pct(p);return `<div class="card"><div class="em"
 <div class="price">${m(fin(p))} ${d?`<span class="old">${m(p.price)}</span> <span class="badge">-${d}%</span>`:''}</div>
 ${p.inStock===false?'<div class="mute">Out of stock</div>':`<button class="btn" data-a="add" data-k="p:${p.id}">Add to cart</button>`}</div>`}
 
+function gridCard(p){const d=pct(p),out=p.inStock===false,q=cart['p:'+p.id]||0;
+ return `<div class="prow pg" data-a="detail" data-id="${p.id}"><div class="pgi">${p.img?`<img src="${p.img}" alt="${esc(p.name)}" loading="lazy" decoding="async" data-em="${EM[p.category]||'🍷'}">`:`<span>${EM[p.category]||'🍷'}</span>`}${d?`<i class="pgb">-${d}%</i>`:''}</div>
+ <div class="pgn">${esc(p.name)}</div><div class="price">${m(fin(p))}${d?` <span class="old">${m(p.price)}</span>`:''}</div>
+ ${out?'<div class="mute">Out of stock</div>':`<button class="pga ${q?'on':''}" data-a="add" data-k="p:${p.id}">${q?'In cart ('+q+') · Add more':'+ Add to cart'}</button>`}</div>`}
+
 function shop(){
  const act=S.promos.filter(x=>x.active);
  const list=S.products.filter(p=>(cat==='All'||p.category===cat)&&(!brandF||p.brand===brandF));
@@ -50,7 +55,7 @@ function shop(){
  <div class="cats">${catsHtml()}</div>
  <div class="eta">🛵 Delivery: ${esc(S.contact.delivery||'1–3 days')} · All regions</div>
  ${homeCombos()}<h2>${brandF?esc(brandF):(cat==='All'?'Popular':cat)} ${(brandF||cat!=='All')?'<button class="btn sm ghost" data-a="clrb">Show all</button>':''}</h2>
- ${list.length?`<div class="plist">${list.map(prodCard).join('')}</div>`:'<p class="mute">No products yet. Check back soon!</p>'}`}
+ ${list.length?`<div class="pgrid">${list.map(gridCard).join('')}</div>`:'<p class="mute">No products yet. Check back soon!</p>'}`}
 function shopOld(){
  const act=S.promos.filter(x=>x.active);
  const list=S.products.filter(p=>cat==='All'||p.category===cat);
@@ -596,3 +601,6 @@ const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
   tab=isAdmin?'orders':'shop';render();setTimeout(()=>{if(window.hideSplash)hideSplash()},6500);
  }catch(e){window.CONNECT_ERR='Could not connect to the shop. Please try again.';render();if(window.hideSplash)hideSplash()}
 })();
+
+/* product photo that fails to load: show the category emoji instead of a broken image */
+document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.dataset&&t.dataset.em){t.replaceWith(document.createTextNode(t.dataset.em))}},true);
