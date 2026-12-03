@@ -526,8 +526,8 @@ const WSTEP=['Received','Paid','Packed','On the way','Delivered'],WIDX={new:0,pa
 const CXMAP={'Changed my mind':'Customer changed mind','Ordered by mistake':'Incorrect order','Need to change items, quantity or address':'Incorrect order','Delivery would take too long':'Delivery challenges','Found a better price elsewhere':'Customer changed mind','Payment or budget problem':'Payment failure','Other':'Other'};
 function rebuild(){
  if(APP_MODE==='customer'&&MG.state==='ok'){
-  const ex={};S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p});
-  S.products=MG.cat.products.map(c=>{const e=ex[String(c.id)]||{};return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:e.category||'Other'}});
+  const ex={},nm={},nn=x=>String(x||'').toLowerCase().replace(/\s+/g,' ').trim();S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p;else if(p.name)nm[nn(p.name)]=p});
+  S.products=MG.cat.products.map(c=>{const e=ex[String(c.id)]||nm[nn(c.name)]||{};return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:e.category||'Other'}});
   S.combos=MG.cat.combos.map(c=>({id:String(c.id),name:c.name,price:+c.price,active:c.state!=='out',fixed:true,items:(c.items||[]).map(i=>({id:String(i.pid),q:+i.qty}))}));
  }else{S.products=S.rawP;S.combos=S.rawC}
 }
