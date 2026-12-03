@@ -524,10 +524,19 @@ const saveTrk=()=>{try{localStorage.setItem(TRK_KEY,JSON.stringify(TRK.slice(0,3
 const WSTAT={new:'Awaiting payment confirmation',paid:'Payment confirmed · packing',ready:'Packed · ready for dispatch',out_for_delivery:'Out for delivery',delivered:'Delivered',cancelled:'Cancelled'};
 const WSTEP=['Received','Paid','Packed','On the way','Delivered'],WIDX={new:0,paid:1,ready:2,out_for_delivery:3,delivered:4};
 const CXMAP={'Changed my mind':'Customer changed mind','Ordered by mistake':'Incorrect order','Need to change items, quantity or address':'Incorrect order','Delivery would take too long':'Delivery challenges','Found a better price elsewhere':'Customer changed mind','Payment or budget problem':'Payment failure','Other':'Other'};
+const SZ=/\b\d+([.,]\d+)?\s*(ml|cl|l|ltr|ltrs|litre|litres|oz|pack|pcs|pc|x\s?\d+)\b/g;
+const pk=x=>String(x||'').toLowerCase().replace(/&/g,' and ').replace(SZ,' ').replace(/[^a-z0-9]/g,'');
+const KW=[['Whiskey',/\b(whisk(e)?y|scotch|bourbon|jameson|jack daniel|johnnie|walker|chivas|glenfiddich|bond 7|black label|8 ?pm|blended|malt)\b/],['Vodka',/\b(vodka|smirnoff|absolut|ciroc|chelsea)\b/],['Gin',/\b(gin|gordon|tanqueray|bombay|beefeater)\b/],['Rum',/\b(rum|bacardi|captain morgan|malibu|spiced gold|kakira|havana)\b/],['Tequila',/\b(tequila|cuervo|patron)\b/],['Brandy & Cognac',/\b(cognac|brandy|hennessy|remy|martell|courvoisier|vsop)\b/],['Champagne',/\b(champagne|moet|veuve|mumm)\b/],['Sparkling Wine',/\b(sparkling|prosecco|cava|brut|asti)\b/],['Wine',/\b(wine|merlot|cabernet|shiraz|chardonnay|sauvignon|pinotage|rose|ros\u00e9|casillero|four cousins|moscato|malbec)\b/],['Liqueurs',/\b(liqueur|baileys|amarula|kahlua|cream)\b/],['Beer & Cider',/\b(beer|lager|stout|cider|ale|heineken|guinness|nile|club|tusker|castle|bell|corona|savanna|savannah)\b/],['Water & Juice',/\b(water|juice|nectar)\b/],['Mixers & Soft Drinks',/\b(soda|coke|cola|fanta|sprite|mixer|tonic|red bull|energy|soft drink|ginger)\b/]];
+function catFor(name,mg){const L=CATS,nn=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(mg){const k=nn(mg),h=L.find(c=>nn(c)===k)||L.find(c=>k.length>3&&(nn(c).includes(k)||k.includes(nn(c))));if(h)return h}
+ const t=String(name||'').toLowerCase();for(const [c,re] of KW){if(re.test(t)&&L.includes(c))return c}return 'Other'}
 function rebuild(){
  if(APP_MODE==='customer'&&MG.state==='ok'){
-  const ex={},nm={},nn=x=>String(x||'').toLowerCase().replace(/\s+/g,' ').trim();S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p;else if(p.name)nm[nn(p.name)]=p});
-  S.products=MG.cat.products.map(c=>{const e=ex[String(c.id)]||nm[nn(c.name)]||{};return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:e.category||'Other'}});
+  const ex={},nm={},fz=[];S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p;else if(p.name){const k=pk(p.name);if(k){nm[k]=p;fz.push([k,p])}}});
+  const used=new Set(Object.keys(ex).map(k=>ex[k].id));
+  const find=c=>{const k=pk(c.name);if(ex[String(c.id)])return ex[String(c.id)];if(nm[k])return nm[k];
+   let best=null,bl=0;fz.forEach(([q,p])=>{if(q.length>=6&&k.length>=6&&(k.includes(q)||q.includes(k))&&q.length>bl){best=p;bl=q.length}});return best||{}};
+  S.products=MG.cat.products.map(c=>{const e=find(c);return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:(e.category&&e.category!=='Other')?e.category:catFor(c.name,c.cat)}});
   S.combos=MG.cat.combos.map(c=>({id:String(c.id),name:c.name,price:+c.price,active:c.state!=='out',fixed:true,items:(c.items||[]).map(i=>({id:String(i.pid),q:+i.qty}))}));
  }else if(APP_MODE==='customer'&&MG.state==='pending'){S.products=[];S.combos=[]}
  else{S.products=S.rawP;S.combos=S.rawC}
@@ -579,7 +588,7 @@ const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
   if(window.MGMT_URL&&window.MGMT_KEY&&window.supabase){MG.c=window.supabase.createClient(window.MGMT_URL,window.MGMT_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});need.add('catalog');loadCatalog().then(trackRefresh);
    setInterval(()=>{if(document.visibilityState==='visible'){loadCatalog();if(tab==='cart')trackRefresh()}},60000);
    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){loadCatalog();trackRefresh()}})}
-  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{const arr=s.docs.map(d=>({id:d.id,...d.data()}));const sg=JSON.stringify(arr);if(snapSig[c]===sg){got(c);return}snapSig[c]=sg;if(c==='products')S.rawP=arr;else if(c==='combos')S.rawC=arr;else S[c]=arr;if(c==='categories')syncCats();if(c==='products'||c==='combos'){rebuild();if(MG.state==='off'&&!MG.failed)seen[c]=1;pruneCart()}softRender();got(c)},()=>{got(c)}));
+  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{const arr=s.docs.map(d=>({id:d.id,...d.data()}));const sg=JSON.stringify(arr);if(snapSig[c]===sg){got(c);return}snapSig[c]=sg;if(c==='products')S.rawP=arr;else if(c==='combos')S.rawC=arr;else S[c]=arr;if(c==='categories'){syncCats();rebuild()}if(c==='products'||c==='combos'){rebuild();if(MG.state==='off'&&!MG.failed)seen[c]=1;pruneCart()}softRender();got(c)},()=>{got(c)}));
   db.collection('settings').doc('contact').onSnapshot(s=>{S.contact=s.exists?s.data():{};softRender();got('contact')},()=>{got('contact')});
   db.collection('settings').doc('theme').onSnapshot(s=>{S.theme=s.exists?s.data():{};softRender();got('theme')},()=>{got('theme')});
   db.collection('orders').onSnapshot(s=>{const oa=s.docs.map(d=>({id:d.id,...d.data()})),sg=JSON.stringify(oa);if(snapSig.orders===sg){got('orders');return}snapSig.orders=sg;S.orders=oa;S.mine=S.orders.filter(o=>o.uid===uid).sort((a,b)=>a.ts-b.ts);softRender();got('orders')},()=>{got('orders')});
