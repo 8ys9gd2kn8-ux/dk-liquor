@@ -461,8 +461,8 @@ document.addEventListener('click',async ev=>{
    try{const {data,error}=await MG.c.rpc('shop_place_order',{p:{idem:ckIdem.key,...o,notes,lines}});if(error)throw error;
     TRK.unshift({no:data.no,code:data.code,phone:o.phone});saveTrk();ckIdem=null;for(const k in cart)delete cart[k];
     msg='Order '+data.no+' placed! Your order code is '+data.code+'. Keep it: you can track or cancel your order here. The shop will confirm your payment.';
-    await trackRefresh();loadCatalog()}
-   catch(e){msg=String((e&&e.message)||'Could not place the order. Please check your connection and try again.');loadCatalog()}
+    await trackRefresh();softRender();loadCatalog()}
+   catch(e){msg=String((e&&e.message)||'Could not place the order. Please check your connection and try again.');softRender();loadCatalog()}
    ordBusy=false;return}
   const lines=cartLines().map(l=>l.it?{n:l.n,q:l.q,p:l.p,it:l.it}:{n:l.n,q:l.q,p:l.p});
   await guard(async()=>{await db.collection('orders').add({uid,ts:Date.now(),...o,lines,total:total(),status:'New'});for(const k in cart)delete cart[k];msg='Order placed! The shop will contact you shortly.'});
@@ -529,18 +529,25 @@ function rebuild(){
   const ex={},nm={},nn=x=>String(x||'').toLowerCase().replace(/\s+/g,' ').trim();S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p;else if(p.name)nm[nn(p.name)]=p});
   S.products=MG.cat.products.map(c=>{const e=ex[String(c.id)]||nm[nn(c.name)]||{};return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:e.category||'Other'}});
   S.combos=MG.cat.combos.map(c=>({id:String(c.id),name:c.name,price:+c.price,active:c.state!=='out',fixed:true,items:(c.items||[]).map(i=>({id:String(i.pid),q:+i.qty}))}));
- }else{S.products=S.rawP;S.combos=S.rawC}
+ }else if(APP_MODE==='customer'&&MG.state==='pending'){S.products=[];S.combos=[]}
+ else{S.products=S.rawP;S.combos=S.rawC}
 }
+const CAT_KEY='dk_catalog_v1';
+(function(){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&Array.isArray(c.products)&&MG.state==='pending'&&APP_MODE==='customer'){MG.cat={products:c.products,combos:c.combos||[]};MG.sig=JSON.stringify(MG.cat);S.catalog=MG.cat.products;MG.state='ok';seen.products=1;seen.combos=1}}catch(e){}})();
 async function loadCatalog(){
  if(!MG.c)return;
- try{const {data,error}=await MG.c.rpc('shop_catalog');if(error)throw error;
-  MG.cat={products:data.products||[],combos:data.combos||[]};S.catalog=MG.cat.products;MG.state='ok';MG.failed=false;seen.products=1;seen.combos=1;rebuild();pruneCart();softRender()}
- catch(e){if(MG.state!=='ok'){MG.state='off';MG.failed=true;rebuild();softRender()}}
+ try{const tm=new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),7000));
+  const {data,error}=await Promise.race([MG.c.rpc('shop_catalog'),tm]);if(error)throw error;
+  const nc={products:data.products||[],combos:data.combos||[]},sig=JSON.stringify(nc),was=MG.state;MG.live=true;
+  try{localStorage.setItem(CAT_KEY,sig)}catch(e){}
+  if(was==='ok'&&sig===MG.sig){MG.failed=false;got('catalog');return}
+  MG.cat=nc;MG.sig=sig;S.catalog=MG.cat.products;MG.state='ok';MG.failed=false;seen.products=1;seen.combos=1;rebuild();pruneCart();softRender()}
+ catch(e){if(MG.state!=='ok'||!MG.live){MG.state='off';MG.failed=true;rebuild();softRender()}}
  got('catalog')}
 async function trackRefresh(){
  if(!MG.c||!TRK.length)return;const by={};TRK.forEach(t=>(by[t.phone]=by[t.phone]||[]).push(t.code));
  try{const out=[];for(const ph in by){const {data,error}=await MG.c.rpc('shop_track',{p_phone:ph,p_codes:by[ph]});if(error)throw error;(data||[]).forEach(o=>out.push({...o,phone:ph}))}
-  out.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));S.web=out;softRender()}catch(e){}}
+  out.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));const sg=JSON.stringify(out);if(sg!==MG.tsig){MG.tsig=sg;S.web=out;softRender()}}catch(e){}}
 function webCard(o){const L=(o.lines||[]).filter(l=>l.kind!=='component'),st=WIDX[o.status];
  return `<div class="card" style="margin-bottom:8px"><div class="row"><b>${esc(o.no)} · ${m(o.total)}</b><span class="st">${WSTAT[o.status]||esc(o.status)}</span></div>
  <div class="mute">${new Date(o.created_at).toLocaleDateString()} · Order code ${esc(o.code)}</div><div class="mute">${L.map(l=>(+l.qty)+'× '+esc(l.name)).join(', ')}</div>
@@ -552,7 +559,7 @@ function trackForm(){return MG.c&&MG.state==='ok'?`<h2>Track an order</h2><div c
 
 /* BOOT */
 let rq=0;const softRender=()=>{if(rq)return;rq=requestAnimationFrame(()=>{rq=0;render()})};
-const need=new Set(['products','combos','promos','ads','categories','contact','theme','orders']);
+const snapSig={};const need=new Set(['products','combos','promos','ads','categories','contact','theme','orders']);
 const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
 (async()=>{
  if(APP_MODE==='admin')aged=true;
@@ -572,11 +579,11 @@ const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
   if(window.MGMT_URL&&window.MGMT_KEY&&window.supabase){MG.c=window.supabase.createClient(window.MGMT_URL,window.MGMT_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});need.add('catalog');loadCatalog().then(trackRefresh);
    setInterval(()=>{if(document.visibilityState==='visible'){loadCatalog();if(tab==='cart')trackRefresh()}},60000);
    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){loadCatalog();trackRefresh()}})}
-  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{const arr=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='products')S.rawP=arr;else if(c==='combos')S.rawC=arr;else S[c]=arr;if(c==='categories')syncCats();if(c==='products'||c==='combos'){rebuild();if(MG.state==='off'&&!MG.failed)seen[c]=1;pruneCart()}softRender();got(c)},()=>{got(c)}));
+  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{const arr=s.docs.map(d=>({id:d.id,...d.data()}));const sg=JSON.stringify(arr);if(snapSig[c]===sg){got(c);return}snapSig[c]=sg;if(c==='products')S.rawP=arr;else if(c==='combos')S.rawC=arr;else S[c]=arr;if(c==='categories')syncCats();if(c==='products'||c==='combos'){rebuild();if(MG.state==='off'&&!MG.failed)seen[c]=1;pruneCart()}softRender();got(c)},()=>{got(c)}));
   db.collection('settings').doc('contact').onSnapshot(s=>{S.contact=s.exists?s.data():{};softRender();got('contact')},()=>{got('contact')});
   db.collection('settings').doc('theme').onSnapshot(s=>{S.theme=s.exists?s.data():{};softRender();got('theme')},()=>{got('theme')});
-  db.collection('orders').onSnapshot(s=>{S.orders=s.docs.map(d=>({id:d.id,...d.data()}));S.mine=S.orders.filter(o=>o.uid===uid).sort((a,b)=>a.ts-b.ts);softRender();got('orders')},()=>{got('orders')});
+  db.collection('orders').onSnapshot(s=>{const oa=s.docs.map(d=>({id:d.id,...d.data()})),sg=JSON.stringify(oa);if(snapSig.orders===sg){got('orders');return}snapSig.orders=sg;S.orders=oa;S.mine=S.orders.filter(o=>o.uid===uid).sort((a,b)=>a.ts-b.ts);softRender();got('orders')},()=>{got('orders')});
   if(uid!=='guest')db.collection('profiles').doc(uid).onSnapshot(s=>{if(s.exists)prof={...prof,...s.data()};softRender()},()=>{});
-  tab=isAdmin?'orders':'shop';render();setTimeout(()=>{if(window.hideSplash)hideSplash()},3500);
+  tab=isAdmin?'orders':'shop';render();setTimeout(()=>{if(window.hideSplash)hideSplash()},6500);
  }catch(e){window.CONNECT_ERR='Could not connect to the shop. Please try again.';render();if(window.hideSplash)hideSplash()}
 })();
