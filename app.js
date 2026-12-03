@@ -15,7 +15,7 @@ window.addEventListener('storage',e=>{if(e.key===CART_KEY){loadCart();softRender
 const CXR=['Changed my mind','Ordered by mistake','Need to change items, quantity or address','Delivery would take too long','Found a better price elsewhere','Payment or budget problem','Other'];
 const CANCELABLE=['New','Confirmed'];
 let cxl=null;
-const KEEP_IDS=['cn','cp','cr','ca','sp','sw','sm','sh','sd','pn','pp','pr','pa','cxn'];
+const KEEP_IDS=['cn','cp','cr','ca','cnn','tkp','tkc','sp','sw','sm','sh','sd','pn','pp','pr','pa','cxn'];
 const seen={};
 function pruneCart(){if(!seen.products||!seen.combos)return;let n=0;
  for(const k of Object.keys(cart)){const [t,id]=k.split(':');if(!(t==='p'?P(id):S.combos.find(x=>x.id===id))){delete cart[k];n++}}
@@ -25,7 +25,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const m=n=>'UGX '+Math.round(n).toLocaleString('en-US');
 const psave=(x,price)=>x.kind==='amt'?Math.min(+x.pct||0,price):price*(+x.pct||0)/100;
-const dsave=p=>Math.max(0,...S.promos.filter(x=>x.active&&pmatch(x,p)).map(x=>psave(x,p.price)));
+const dsave=p=>p.final!=null?Math.max(0,p.price-p.final):Math.max(0,...S.promos.filter(x=>x.active&&pmatch(x,p)).map(x=>psave(x,p.price)));
 const pct=p=>{const s=dsave(p);return s>0&&p.price>0?Math.max(1,Math.round(s/p.price*100)):0};
 const fin=p=>p.price-dsave(p);
 const P=id=>S.products.find(p=>p.id===id);
@@ -36,7 +36,7 @@ function cartLines(){return Object.entries(cart).map(([k,q])=>{const [t,id]=k.sp
  const c=S.combos.find(x=>x.id===id);return c&&{k,n:'Combo: '+c.name,q,p:cfin(c),oos:c.active===false,it:(c.items||[]).map(i=>({n:(P(i.id)||{}).name||'Item',q:i.q}))}}).filter(Boolean)}
 const total=()=>cartLines().reduce((s,l)=>s+l.p*l.q,0);
 
-function prodCard(p){const d=pct(p),out=p.inStock===false,q=cart['p:'+p.id]||0;return `<div class="prow" data-a="detail" data-id="${p.id}"><div class="pi"><b>${esc(p.name)}</b><div class="mute">${esc(p.desc||'')}</div><div class="mute">${esc(p.category)}${p.origin?' · '+esc(p.origin):''}</div><div class="price">${m(fin(p))} ${d?`<span class="old">${m(p.price)}</span> <span class="badge">-${d}%</span>`:''}</div></div><div class="pimg">${p.img?`<img src="${p.img}" alt="">`:(EM[p.category]||'🍷')}${out?'<i class="soldout">Sold out</i>':`<button class="plus ${q?'on':''}" data-a="add" data-k="p:${p.id}">${q||'+'}</button>`}</div></div>`}
+function prodCard(p){const d=pct(p),out=p.inStock===false,q=cart['p:'+p.id]||0;return `<div class="prow" data-a="detail" data-id="${p.id}"><div class="pi"><b>${esc(p.name)}</b><div class="mute">${esc(p.desc||'')}</div><div class="mute">${esc(p.category)}${p.origin?' · '+esc(p.origin):''}</div><div class="price">${m(fin(p))} ${d?`<span class="old">${m(p.price)}</span> <span class="badge">-${d}%</span>`:''}${p.state==='low'?' <span class="badge" style="background:#b36b00">Few left</span>':''}</div></div><div class="pimg">${p.img?`<img src="${p.img}" alt="">`:(EM[p.category]||'🍷')}${out?'<i class="soldout">Sold out</i>':`<button class="plus ${q?'on':''}" data-a="add" data-k="p:${p.id}">${q||'+'}</button>`}</div></div>`}
 function prodCardOld(p){const d=pct(p);return `<div class="card"><div class="em">${EM[p.category]||'🍷'}</div>
 <b>${esc(p.name)}</b><div class="mute">${esc(p.category)} · ${esc(p.origin||'')}</div>
 <div class="mute">${esc(p.desc||'')}</div>
@@ -66,14 +66,16 @@ function combos(){const a=S.combos.filter(c=>c.active);
  <button class="btn" data-a="add" data-k="c:${c.id}">Add combo</button></div>`}).join(''):'<p class="mute">No combo deals right now.</p>'}
 
 function cartView(){const L=cartLines();
- if(!L.length&&!S.mine.length)return '<div style="text-align:center;padding:40px 0"><div class="em">🧾</div><b>No orders yet</b><div class="mute">Items you add will appear here.</div></div>';
+ if(!L.length&&!S.mine.length&&!S.web.length)return '<div style="text-align:center;padding:40px 0 10px"><div class="em">🧾</div><b>No orders yet</b><div class="mute">Items you add will appear here.</div></div>'+trackForm();
  let h=L.length?`<h2 style="margin-top:4px">Your cart</h2><div class="card">${L.map(l=>`<div class="cl"><div class="cln"><b>${esc(l.n)}</b>${l.oos?'<span class="clo">Out of stock</span>':''}<span class="mute">${m(l.p)} each</span></div><b class="clt">${m(l.p*l.q)}</b><div class="cq"><button data-a="rm" data-k="${l.k}" aria-label="One less">−</button><b>${l.q}</b><button data-a="add" data-k="${l.k}" aria-label="One more">+</button></div><button class="clx" data-a="rmall" data-k="${l.k}" aria-label="Remove ${esc(l.n)} from cart">Remove</button></div>`).join('')}
  <hr><div class="row"><b>Total</b><b>${m(total())}</b></div></div>
  <h2>Delivery details</h2><p class="mute">🛵 Delivery: ${esc(S.contact.delivery||'1–3 days')}</p><label>Full name</label><input id="cn" value="${esc(prof.name)}"><label>Phone</label><input id="cp" type="tel" value="${esc(prof.phone)}">
  <label>State / Region</label><input id="cr" value="${esc(prof.region)}"><label>Address</label><textarea id="ca" rows="2">${esc(prof.address)}</textarea>
+ <label>Delivery notes (optional)</label><textarea id="cnn" rows="2" maxlength="300" placeholder="e.g. call on arrival, gate colour"></textarea>
  <button class="btn" data-a="order">Place order</button>`:'';
- if(S.mine.length)h+=`<h2>My orders</h2>`+[...S.mine].reverse().map(o=>`<div class="card" style="margin-bottom:8px"><div class="row"><b>${m(o.total)}</b><span class="st">${o.status}</span></div><div class="mute">${new Date(o.ts).toLocaleDateString()} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>${o.status==='Cancelled'&&o.cancelReason?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(cxText(o))}</div>`:''}<div class="row" style="margin-top:6px">${wa()?`<a href="${wa('Hello D&K Beverages, I need help with my order #'+o.id.slice(-6))}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:'<span></span>'}${CANCELABLE.includes(o.status)?`<button class="btn sm ghost" data-a="cxopen" data-o="${o.id}">Cancel order</button>`:''}</div></div>`).join('');
- return h}
+ if(S.web.length)h+=`<h2>My orders</h2>`+S.web.map(webCard).join('');
+ if(S.mine.length)h+=`<h2>${S.web.length?'Earlier orders':'My orders'}</h2>`+[...S.mine].reverse().map(o=>`<div class="card" style="margin-bottom:8px"><div class="row"><b>${m(o.total)}</b><span class="st">${o.status}</span></div><div class="mute">${new Date(o.ts).toLocaleDateString()} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>${o.status==='Cancelled'&&o.cancelReason?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(cxText(o))}</div>`:''}<div class="row" style="margin-top:6px">${wa()?`<a href="${wa('Hello D&K Beverages, I need help with my order #'+o.id.slice(-6))}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:'<span></span>'}${CANCELABLE.includes(o.status)?`<button class="btn sm ghost" data-a="cxopen" data-o="${o.id}">Cancel order</button>`:''}</div></div>`).join('');
+ return h+(L.length||S.web.length||S.mine.length?trackForm():'')}
 
 /* ADMIN */
 function cxStats(all){const c=all.filter(o=>o.cancelReason);if(!c.length)return '';const by={};c.forEach(o=>{by[o.cancelReason]=(by[o.cancelReason]||0)+1});
@@ -82,7 +84,7 @@ function aOrders(){
  const all=[...S.orders].sort((a,b)=>b.ts-a.ts);
  const regs=['All',...new Set(all.map(o=>o.region))];
  const L=all.filter(o=>regionF==='All'||o.region===regionF);
- return `<div class="stats"><div class="card"><b>${all.filter(o=>o.status==='New').length}</b><span class="mute">New</span></div>
+ return `<div class="banner" style="font-size:13px">New website orders now arrive in the management system (Web orders). This list shows only older orders.</div><div class="stats"><div class="card"><b>${all.filter(o=>o.status==='New').length}</b><span class="mute">New</span></div>
  <div class="card"><b>${all.length}</b><span class="mute">Orders</span></div>
  <div class="card"><b>${m(all.filter(o=>o.status!=='Cancelled').reduce((s,o)=>s+o.total,0))}</b><span class="mute">Revenue</span></div></div>
  ${cxStats(all)}<label>Filter by region</label><select data-a="region">${regs.map(r=>`<option ${r===regionF?'selected':''}>${esc(r)}</option>`).join('')}</select>
@@ -92,11 +94,11 @@ function aOrders(){
  ${o.cancelReason?`<div style="color:#b3261e;font-size:13px;margin:4px 0">❌ Cancelled by customer: ${esc(cxText(o))}</div>`:''}
  <select data-a="status" data-u="${o.uid}" data-o="${o.id}">${STAT.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join('')||'<p class="mute">No orders yet.</p>'}</div>`}
 
-function aProducts(){return `<div class="row"><h2>Products</h2><button class="btn sm" data-a="editP">+ Add</button></div>
+function aProducts(){return `<div class="row"><h2>Products</h2><button class="btn sm" data-a="editP">+ Add</button></div><div class="banner" style="font-size:13px">Prices, stock, promotions and combos are now set in the management system. Here you manage photos, descriptions and categories, and link each product to its management product.</div><button class="btn ghost" data-a="autolink" style="margin-bottom:8px">Link products automatically by name</button>
  ${!S.products.length?'<button class="btn ghost" data-a="seed">Load sample wines</button>':''}
- <div class="list">${S.products.map(p=>`<div class="card row"><div style="display:flex;gap:10px;align-items:center">${p.img?`<img src="${p.img}" style="width:44px;height:44px;object-fit:cover;border-radius:8px">`:''}<div><b>${esc(p.name)}</b><div class="mute">${esc(p.category)} · ${m(p.price)} ${p.inStock===false?'· OUT':''}</div></div></div><button class="btn sm ghost" data-a="editP" data-id="${p.id}">Edit</button></div>`).join('')}</div>`}
-function aCombos(){return `<div class="row"><h2>Combos</h2><button class="btn sm" data-a="editC">+ Add</button></div><div class="list">${S.combos.map(c=>`<div class="card row"><div><b>${esc(c.name)}</b><div class="mute">${m(c.price)} · ${c.active?'Live':'Hidden'}</div></div><button class="btn sm ghost" data-a="editC" data-id="${c.id}">Edit</button></div>`).join('')||'<p class="mute">No combos yet.</p>'}</div>`}
-function aPromos(){return `<div class="row"><h2>Promotions</h2><button class="btn sm" data-a="editR">+ Add</button></div><div class="list">${S.promos.map(c=>`<div class="card row"><div><b>${esc(c.title)}</b><div class="mute">${esc(pdisc(c))} ${esc(pdesc(c))} · ${c.active?'Live':'Hidden'}</div></div><button class="btn sm ghost" data-a="editR" data-id="${c.id}">Edit</button></div>`).join('')||'<p class="mute">No promotions yet.</p>'}</div>`}
+ <div class="list">${S.products.map(p=>`<div class="card row"><div style="display:flex;gap:10px;align-items:center">${p.img?`<img src="${p.img}" style="width:44px;height:44px;object-fit:cover;border-radius:8px">`:''}<div><b>${esc(p.name)}</b><div class="mute">${esc(p.category)} · ${p.mid?'🔗 linked':'⚠ not linked'}</div></div></div><button class="btn sm ghost" data-a="editP" data-id="${p.id}">Edit</button></div>`).join('')}</div>`}
+function aCombos(){return `<div class="row"><h2>Combos</h2><button class="btn sm" data-a="editC">+ Add</button></div><div class="banner" style="font-size:13px">Website combos are now created in the management system (Web orders → Website setup). These older combos only show if the connection is off.</div><div class="list">${S.combos.map(c=>`<div class="card row"><div><b>${esc(c.name)}</b><div class="mute">${m(c.price)} · ${c.active?'Live':'Hidden'}</div></div><button class="btn sm ghost" data-a="editC" data-id="${c.id}">Edit</button></div>`).join('')||'<p class="mute">No combos yet.</p>'}</div>`}
+function aPromos(){return `<div class="row"><h2>Promotions</h2><button class="btn sm" data-a="editR">+ Add</button></div><div class="banner" style="font-size:13px">Percent-off promotions are now set on each product in the management system. These older promotions only apply if the connection is off.</div><div class="list">${S.promos.map(c=>`<div class="card row"><div><b>${esc(c.title)}</b><div class="mute">${esc(pdisc(c))} ${esc(pdesc(c))} · ${c.active?'Live':'Hidden'}</div></div><button class="btn sm ghost" data-a="editR" data-id="${c.id}">Edit</button></div>`).join('')||'<p class="mute">No promotions yet.</p>'}</div>`}
 
 function detailView(){const p=P(detail);if(!p)return '';const d=pct(p),fp=fin(p),out=p.inStock===false;
  const pr=S.promos.filter(x=>x.active&&pmatch(x,p));
@@ -124,7 +126,7 @@ function detailViewOld2(){const p=P(detail);if(!p)return '';const d=pct(p),fp=fi
  const specs=[['Brand',p.brand],['Bottle size',p.volume],['Category',p.category],['Origin',p.origin],['Grape / type',p.grape],['Vintage',p.vintage],['Alcohol',p.abv?p.abv+'% ABV':'']];
  return `<div class="modal"><div class="sheet" style="padding:0"><div class="dimg">${p.img?`<img src="${p.img}" alt="">`:`<span>${EM[p.category]||'🍷'}</span>`}<button class="x" data-a="closeD">✕</button></div>
  <div style="padding:16px"><div class="mute">${esc(p.brand||'')}</div><h2 style="margin:0">${esc(p.name)}</h2><div class="mute">${esc(p.volume||'')}</div>
- <div class="pbox"><div class="row"><span class="price" style="font-size:22px">${m(fp)}</span>${p.inStock===false?'<span class="st">Out of stock</span>':'<span class="st" style="background:#00a08233;color:var(--wine)">In stock</span>'}</div>
+ <div class="pbox"><div class="row"><span class="price" style="font-size:22px">${m(fp)}</span></div>
  ${d?`<div class="mute">Regular price <span class="old">${m(p.price)}</span> · You save ${m(p.price-fp)} (${d}%)</div>`:'<div class="mute">No discount applies right now</div>'}
  ${pr.map(x=>`<span class="badge" style="margin:6px 4px 0 0">🏷 ${esc(x.title)} · ${esc(pdisc(x))}</span>`).join('')}</div>
  ${p.desc?`<p>${esc(p.desc)}</p>`:''}${p.notes?`<h3>Tasting notes</h3><p class="mute">${esc(p.notes)}</p>`:''}
@@ -133,7 +135,7 @@ function detailViewOld2(){const p=P(detail);if(!p)return '';const d=pct(p),fp=fi
  ${p.inStock===false?'':`<div class="row" style="margin-top:16px"><div class="step"><button data-a="rm" data-k="p:${p.id}">−</button><b>${q}</b><button data-a="add" data-k="p:${p.id}">+</button></div>${q?`<button class="btn" style="margin:0;flex:1" data-a="goCart">View cart · ${m(total())}</button>`:`<button class="btn" style="margin:0;flex:1" data-a="add" data-k="p:${p.id}">Add to cart · ${m(fp)}</button>`}</div>`}
  <button class="btn ghost" data-a="closeD">Close</button></div></div></div>`}
 function detailViewOld(){const p=P(detail);if(!p)return '';const d=pct(p),q=cart['p:'+p.id]||0;
- const specs=[['Category',p.category],['Origin',p.origin],['Grape / type',p.grape],['Vintage',p.vintage],['Volume',p.volume],['Alcohol',p.abv?p.abv+'% ABV':''],['Availability',p.inStock===false?'Out of stock':'In stock']].filter(x=>x[1]);
+ const specs=[['Category',p.category],['Origin',p.origin],['Grape / type',p.grape],['Vintage',p.vintage],['Volume',p.volume],['Alcohol',p.abv?p.abv+'% ABV':'']].filter(x=>x[1]);
  return `<div class="modal"><div class="sheet" style="padding:0"><div class="dimg">${p.img?`<img src="${p.img}" alt="">`:`<span>${EM[p.category]||'🍷'}</span>`}<button class="x" data-a="closeD">✕</button></div>
  <div style="padding:16px"><h2 style="margin:0">${esc(p.name)}</h2>
  <div class="price" style="font-size:18px;margin:4px 0">${m(fin(p))} ${d?`<span class="old">${m(p.price)}</span> <span class="badge">-${d}%</span>`:''}</div>
@@ -267,7 +269,7 @@ function themePicker(){const cur=curTheme().id;
  <button class="btn" data-a="savetext">Save greeting</button><hr style="border:0;border-top:1px solid var(--line);margin:18px 0">`}
 
 const pmatch=(x,p)=>x.all||x.scope==='All'||x.scope===p.category||(x.cats||[]).includes(p.category)||(x.prods||[]).includes(p.id);
-const csave=c=>Math.max(0,...S.promos.filter(x=>x.active&&(x.combos||[]).includes(c.id)).map(x=>psave(x,c.price)));
+const csave=c=>c.fixed?0:Math.max(0,...S.promos.filter(x=>x.active&&(x.combos||[]).includes(c.id)).map(x=>psave(x,c.price)));
 const cfin=c=>c.price-csave(c);
 function pdesc(x){if(x.all||x.scope==='All')return 'everything';const a=[],cs=x.cats||(x.scope&&x.scope!=='Custom'?[x.scope]:[]);if(cs.length)a.push(cs.join(', '));const n=(x.prods||[]).length;if(n)a.push(n+' product'+(n>1?'s':''));const k=(x.combos||[]).length;if(k)a.push(k+' combo'+(k>1?'s':''));return a.join(' + ')||'nothing selected'}
 function promoPicker(v){const all=v.all||v.scope==='All',cs=v.cats||(v.scope&&v.scope!=='All'&&v.scope!=='Custom'?[v.scope]:[]);
@@ -350,9 +352,9 @@ function field(f,v){const val=v[f.k]??f.d??'';
  if(f.t==='check')return `<label class="chk"><input type="checkbox" data-f="${f.k}" ${val!==false&&val!==''?'checked':''}> ${f.l}</label>`;
  if(f.t==='text')return `<label>${f.l}</label><textarea rows="2" data-f="${f.k}">${esc(val)}</textarea>`;
  return `<label>${f.l}</label><input data-f="${f.k}" type="${f.t||'text'}" step="any" value="${esc(val)}">`}
-function cancelView(){if(!cxl)return '';const o=S.mine.find(x=>x.id===cxl.o);if(!o)return '';
- return `<div class="modal cxm"><div class="sheet"><h2 style="margin-top:0">Cancel order #${esc(o.id.slice(-6))}?</h2>
- <p class="mute">${m(o.total)} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</p><p>Please tell us why. It helps us serve you better.</p>
+function cancelView(){if(!cxl)return '';const o=cxl.w?S.web.find(x=>x.no===cxl.o):S.mine.find(x=>x.id===cxl.o);if(!o)return '';const lab=cxl.w?o.no:'#'+o.id.slice(-6),its=cxl.w?(o.lines||[]).filter(l=>l.kind!=='component').map(l=>(+l.qty)+'× '+esc(l.name)).join(', '):o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ');
+ return `<div class="modal cxm"><div class="sheet"><h2 style="margin-top:0">Cancel order ${esc(lab)}?</h2>
+ <p class="mute">${m(o.total)} · ${its}</p>${cxl.w&&o.status==='paid'?'<p class="mute">You have already paid. If you cancel, the shop will refund you.</p>':''}<p>Please tell us why. It helps us serve you better.</p>
  <div class="cxl">${CXR.map((r,i)=>`<button type="button" class="cxo ${cxl.reason===r?'on':''}" data-a="cxr" data-i="${i}"><i></i>${esc(r)}</button>`).join('')}</div>
  <label>${cxl.reason==='Other'?'Tell us more (required)':'Anything else you would like to add? (optional)'}</label><textarea id="cxn" rows="2" maxlength="300">${esc(cxl.note)}</textarea>
  ${cxl.err?`<div class="banner" style="background:#b3262e;margin-top:8px">${esc(cxl.err)}</div>`:''}
@@ -403,17 +405,25 @@ document.addEventListener('click',async ev=>{
  else if(a==='add'){cart[d.k]=(cart[d.k]||0)+1}
  else if(a==='rm'){cart[d.k]--;if(cart[d.k]<=0)delete cart[d.k]}
  else if(a==='rmall'){delete cart[d.k]}
- else if(a==='cxopen'){cxl={o:d.o,reason:'',note:'',err:'',busy:false}}
+ else if(a==='trackadd'){const ph=($('#tkp')||{}).value||'',cd=(($('#tkc')||{}).value||'').trim().toUpperCase();if(!ph.trim()||!cd){msg='Enter your phone number and order code.'}else{
+  try{const {data,error}=await MG.c.rpc('shop_track',{p_phone:ph,p_codes:[cd]});if(error)throw error;
+   if(!data||!data.length)msg='No order matches that phone number and code. Please check and try again.';else{data.forEach(o=>{if(!TRK.some(t=>t.code===o.code))TRK.unshift({no:o.no,code:o.code,phone:ph})});saveTrk();await trackRefresh();msg='Order found.'}}
+  catch(e){msg='Could not look up the order. Please check your connection.'}}}
+ else if(a==='autolink'){const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''),by={};(S.catalog||[]).forEach(c=>by[norm(c.name)]=c);let n=0;
+  for(const p of S.rawP){if(p.mid)continue;const c=by[norm(p.name)];if(c){await db.collection('products').doc(p.id).update({mid:String(c.id)});n++}}msg=n+' product(s) linked to the management system by name.'}
+ else if(a==='cxopen'){cxl={o:d.o,w:!!d.w,reason:'',note:'',err:'',busy:false}}
  else if(a==='cxclose'){cxl=null}
  else if(a==='cxr'){if(cxl){cxl.reason=CXR[+d.i]||'';cxl.err=''}}
  else if(a==='cxgo'){const c=cxl;if(!c||c.busy)return;
   if(!c.reason)c.err='Please choose a reason.';
   else if(c.reason==='Other'&&!c.note.trim())c.err='Please tell us a little more.';
   else{c.err='';c.busy=true;render();
-   try{const {error}=await window._sb.rpc('cancel_order',{p_id:c.o,p_reason:c.reason,p_note:c.note.trim()});if(error)throw error;
-    const o=S.orders.find(x=>x.id===c.o);if(o)Object.assign(o,{status:'Cancelled',cancelReason:c.reason,cancelNote:c.note.trim(),cancelledAt:Date.now(),cancelledBy:'customer'});
+   try{if(c.w){const wo=S.web.find(x=>x.no===c.o);if(!wo)throw new Error('order not found');
+     const {error}=await MG.c.rpc('shop_cancel_order',{p_phone:wo.phone,p_code:wo.code,p_reason:CXMAP[c.reason]||'Other',p_detail:c.reason,p_note:c.note.trim()});if(error)throw error;await trackRefresh();loadCatalog()}
+    else{const {error}=await window._sb.rpc('cancel_order',{p_id:c.o,p_reason:c.reason,p_note:c.note.trim()});if(error)throw error;
+    const o=S.orders.find(x=>x.id===c.o);if(o)Object.assign(o,{status:'Cancelled',cancelReason:c.reason,cancelNote:c.note.trim(),cancelledAt:Date.now(),cancelledBy:'customer'})}
     if(cxl===c)cxl=null;msg='Your order was cancelled. Thank you for telling us why.'}
-   catch(e){c.busy=false;const t=String(e&&(e.message||e.code)||'');c.err=/no longer/i.test(t)?'This order can no longer be cancelled here. Please contact the shop.':/cancel_order|PGRST202|schema cache/i.test(t)?'Cancelling is not switched on yet. Please contact the shop.':'Could not cancel. Please check your connection and try again.'}}}
+   catch(e){c.busy=false;const t=String(e&&(e.message||e.code)||'');c.err=/no longer|already been packed/i.test(t)?'This order has already been packed or dispatched, so it can no longer be cancelled here. Please contact the shop.':/cancel_order|PGRST202|schema cache/i.test(t)?'Cancelling is not switched on yet. Please contact the shop.':'Could not cancel. Please check your connection and try again.'}}}
  else if(a==='close'){modal=null}
  else if(a==='detail'){detail=d.id;dq=1;resetSc=true;peek=null}
  else if(a==='dqm'){dq=Math.max(1,dq-1)}
@@ -442,15 +452,28 @@ document.addEventListener('click',async ev=>{
   const o={name:$('#cn').value.trim(),phone:$('#cp').value.trim(),region:$('#cr').value.trim(),address:$('#ca').value.trim()};
   if(Object.values(o).some(x=>!x)){msg='Please fill in all delivery details.';render();return}
   const bad=cartLines().filter(l=>l.oos);if(bad.length){msg='Please remove out-of-stock items before ordering: '+bad.map(l=>l.n).join(', ');render();return}
+  if(MG.state==='ok'){
+   if(ordBusy)return;
+   const have=new Set(cartLines().map(l=>l.k)),lines=Object.entries(cart).filter(([k])=>have.has(k)).map(([k,q])=>{const [t,id]=k.split(':');return{t,id,qty:q}});
+   const notes=(($('#cnn')||{}).value||'').trim(),sig=JSON.stringify([lines,o,notes]);
+   if(!ckIdem||ckIdem.sig!==sig)ckIdem={sig,key:(window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)};
+   ordBusy=true;
+   try{const {data,error}=await MG.c.rpc('shop_place_order',{p:{idem:ckIdem.key,...o,notes,lines}});if(error)throw error;
+    TRK.unshift({no:data.no,code:data.code,phone:o.phone});saveTrk();ckIdem=null;for(const k in cart)delete cart[k];
+    msg='Order '+data.no+' placed! Your order code is '+data.code+'. Keep it: you can track or cancel your order here. The shop will confirm your payment.';
+    await trackRefresh();loadCatalog()}
+   catch(e){msg=String((e&&e.message)||'Could not place the order. Please check your connection and try again.');loadCatalog()}
+   ordBusy=false;return}
   const lines=cartLines().map(l=>l.it?{n:l.n,q:l.q,p:l.p,it:l.it}:{n:l.n,q:l.q,p:l.p});
   await guard(async()=>{await db.collection('orders').add({uid,ts:Date.now(),...o,lines,total:total(),status:'New'});for(const k in cart)delete cart[k];msg='Order placed! The shop will contact you shortly.'});
  }
- else if(a==='editP'){const v=d.id?{...P(d.id)}:{};openForm('products',d.id?'Edit product':'New product',[{k:'name',l:'Name'},{k:'brand',l:'Brand'},{k:'category',l:'Category',t:'select',o:CATS},{k:'price',l:'Price',t:'number'},{k:'origin',l:'Origin / region'},{k:'grape',l:'Grape / type'},{k:'vintage',l:'Vintage (year)'},{k:'volume',l:'Bottle size (e.g. 750ml)'},{k:'abv',l:'Alcohol %',t:'number'},{k:'desc',l:'Short description',t:'text'},{k:'notes',l:'Tasting notes',t:'text'},{k:'inStock',l:'In stock',t:'check'}],v,()=>`<label>Product photo</label><div id="imgprev">${v.img?`<img src="${v.img}" style="width:100%;max-height:160px;object-fit:contain;border-radius:10px">`:''}</div><input type="file" accept="image/*" id="imgf">`)}
+ else if(a==='editP'){const v=d.id?{...P(d.id)}:{};v.mid=((S.catalog||[]).find(c=>String(c.id)===String(v.mid))||{}).name||'(none)';openForm('products',d.id?'Edit product':'New product',[{k:'name',l:'Name'},{k:'brand',l:'Brand'},{k:'category',l:'Category',t:'select',o:CATS},{k:'price',l:'Price (only used when not linked)',t:'number'},{k:'origin',l:'Origin / region'},{k:'grape',l:'Grape / type'},{k:'vintage',l:'Vintage (year)'},{k:'volume',l:'Bottle size (e.g. 750ml)'},{k:'abv',l:'Alcohol %',t:'number'},{k:'desc',l:'Short description',t:'text'},{k:'notes',l:'Tasting notes',t:'text'},{k:'inStock',l:'In stock (only used when not linked)',t:'check'},{k:'mid',l:'Management product: price and stock come from there',t:'select',o:['(none)',...(S.catalog||[]).map(c=>c.name)]}],v,()=>`<label>Product photo</label><div id="imgprev">${v.img?`<img src="${v.img}" style="width:100%;max-height:160px;object-fit:contain;border-radius:10px">`:''}</div><input type="file" accept="image/*" id="imgf">`)}
  else if(a==='editR'){const v=d.id?{...S.promos.find(x=>x.id===d.id)}:{};v.kind=v.kind==='amt'?'Amount off (UGX)':'Percent off (%)';openForm('promos',d.id?'Edit promotion':'New promotion',[{k:'title',l:'Banner title'},{k:'kind',l:'Discount type',t:'select',o:['Percent off (%)','Amount off (UGX)']},{k:'pct',l:'Discount value (a percentage, or an amount in UGX)',t:'number'},{k:'active',l:'Live now',t:'check'}],v,()=>promoPicker(v))}
  else if(a==='editC'){const v=d.id?{...S.combos.find(x=>x.id===d.id)}:{};const cur=v.items||[];
   openForm('combos',d.id?'Edit combo':'New combo',[{k:'name',l:'Combo name'},{k:'price',l:'Combo price',t:'number'},{k:'active',l:'Live now',t:'check'}],v,()=>`<label>Included products</label>${S.products.map(p=>{const i=cur.find(x=>x.id===p.id);return `<div class="chk"><input type="checkbox" data-ci="${p.id}" ${i?'checked':''}><span style="flex:1">${esc(p.name)}</span><input type="number" min="1" value="${i?i.q:1}" data-cq="${p.id}"></div>`}).join('')}`)}
  else if(a==='save'){const o=readForm(),{col,v}=modal;
   if((col==='products'||col==='ads'||col==='categories')&&v.img)o.img=v.img;
+  if(col==='products'){const c=(S.catalog||[]).find(x=>x.name===o.mid);o.mid=c?String(c.id):''}
   if(col==='promos'){o.kind=String(o.kind).startsWith('Amount')?'amt':'pct';o.all=!!document.querySelector('[data-pall]:checked');o.cats=[...document.querySelectorAll('[data-pcat]:checked')].map(e=>e.dataset.pcat);o.prods=[...document.querySelectorAll('[data-pprod]:checked')].map(e=>e.dataset.pprod);o.combos=[...document.querySelectorAll('[data-pcmb]:checked')].map(e=>e.dataset.pcmb);o.scope=o.all?'All':'Custom'}
   if(col==='combos')o.items=[...document.querySelectorAll('[data-ci]:checked')].map(e=>({id:e.dataset.ci,q:Math.max(1,num(document.querySelector(`[data-cq="${e.dataset.ci}"]`).value))}));
   await guard(async()=>{v.id?await db.collection(col).doc(v.id).set(o):await db.collection(col).add(o);modal=null})}
@@ -491,6 +514,42 @@ function loginView(sb,err){
  const go=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#le').value.trim(),password:$('#lp').value});if(error){loginView(sb,'Wrong email or password.');return}location.reload()};
  $('#lb').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 
+
+/* ===== BRIDGE TO THE MANAGEMENT SYSTEM: prices, stock and orders live there ===== */
+const MG={state:(window.MGMT_URL&&window.MGMT_KEY)?'pending':'off',failed:false,cat:{products:[],combos:[]},c:null};
+const TRK_KEY='dk_track_v1';let TRK=[],ckIdem=null,ordBusy=false;
+try{TRK=JSON.parse(localStorage.getItem(TRK_KEY)||'[]').filter(x=>x&&x.no&&x.code&&x.phone).slice(0,30)}catch(e){}
+S.web=[];S.rawP=[];S.rawC=[];S.catalog=[];
+const saveTrk=()=>{try{localStorage.setItem(TRK_KEY,JSON.stringify(TRK.slice(0,30)))}catch(e){}};
+const WSTAT={new:'Awaiting payment confirmation',paid:'Payment confirmed · packing',ready:'Packed · ready for dispatch',out_for_delivery:'Out for delivery',delivered:'Delivered',cancelled:'Cancelled'};
+const WSTEP=['Received','Paid','Packed','On the way','Delivered'],WIDX={new:0,paid:1,ready:2,out_for_delivery:3,delivered:4};
+const CXMAP={'Changed my mind':'Customer changed mind','Ordered by mistake':'Incorrect order','Need to change items, quantity or address':'Incorrect order','Delivery would take too long':'Delivery challenges','Found a better price elsewhere':'Customer changed mind','Payment or budget problem':'Payment failure','Other':'Other'};
+function rebuild(){
+ if(APP_MODE==='customer'&&MG.state==='ok'){
+  const ex={};S.rawP.forEach(p=>{if(p.mid)ex[String(p.mid)]=p});
+  S.products=MG.cat.products.map(c=>{const e=ex[String(c.id)]||{};return {...e,id:String(c.id),mid:String(c.id),name:c.name,price:+c.price,final:+c.final,state:'in',inStock:true,category:e.category||'Other'}});
+  S.combos=MG.cat.combos.map(c=>({id:String(c.id),name:c.name,price:+c.price,active:c.state!=='out',fixed:true,items:(c.items||[]).map(i=>({id:String(i.pid),q:+i.qty}))}));
+ }else{S.products=S.rawP;S.combos=S.rawC}
+}
+async function loadCatalog(){
+ if(!MG.c)return;
+ try{const {data,error}=await MG.c.rpc('shop_catalog');if(error)throw error;
+  MG.cat={products:data.products||[],combos:data.combos||[]};S.catalog=MG.cat.products;MG.state='ok';MG.failed=false;seen.products=1;seen.combos=1;rebuild();pruneCart();softRender()}
+ catch(e){if(MG.state!=='ok'){MG.state='off';MG.failed=true;rebuild();softRender()}}
+ got('catalog')}
+async function trackRefresh(){
+ if(!MG.c||!TRK.length)return;const by={};TRK.forEach(t=>(by[t.phone]=by[t.phone]||[]).push(t.code));
+ try{const out=[];for(const ph in by){const {data,error}=await MG.c.rpc('shop_track',{p_phone:ph,p_codes:by[ph]});if(error)throw error;(data||[]).forEach(o=>out.push({...o,phone:ph}))}
+  out.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));S.web=out;softRender()}catch(e){}}
+function webCard(o){const L=(o.lines||[]).filter(l=>l.kind!=='component'),st=WIDX[o.status];
+ return `<div class="card" style="margin-bottom:8px"><div class="row"><b>${esc(o.no)} · ${m(o.total)}</b><span class="st">${WSTAT[o.status]||esc(o.status)}</span></div>
+ <div class="mute">${new Date(o.created_at).toLocaleDateString()} · Order code ${esc(o.code)}</div><div class="mute">${L.map(l=>(+l.qty)+'× '+esc(l.name)).join(', ')}</div>
+ ${st!=null?`<div class="stp">${WSTEP.map((t,i)=>`<span class="${i<=st?'on':''}"><i></i>${t}</span>`).join('')}</div>`:''}
+ ${o.status==='cancelled'&&o.cancel?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(o.cancel.detail||o.cancel.reason||'')}${o.cancel.note?' — '+esc(o.cancel.note):''}</div>${o.payment_status==='refund_pending'?'<div class="mute">Your refund is being processed.</div>':o.payment_status==='refunded'?'<div class="mute">Your payment was refunded.</div>':''}`:''}
+ ${(o.events||[]).slice(-2).reverse().map(e=>`<div class="mute" style="margin-top:3px">• ${esc(e.message)}</div>`).join('')}
+ <div class="row" style="margin-top:6px">${wa()?`<a href="${wa('Hello D&K Beverages, I need help with order '+o.no)}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:'<span></span>'}${o.can_cancel?`<button class="btn sm ghost" data-a="cxopen" data-o="${esc(o.no)}" data-w="1">Cancel order</button>`:''}</div></div>`}
+function trackForm(){return MG.c&&MG.state==='ok'?`<h2>Track an order</h2><div class="card"><div class="mute">Enter the phone number you ordered with and the order code you were given.</div><label>Phone</label><input id="tkp" type="tel"><label>Order code</label><input id="tkc" autocapitalize="characters"><button class="btn ghost" style="margin-top:8px" data-a="trackadd">Find my order</button></div>`:''}
+
 /* BOOT */
 let rq=0;const softRender=()=>{if(rq)return;rq=requestAnimationFrame(()=>{rq=0;render()})};
 const need=new Set(['products','combos','promos','ads','categories','contact','theme','orders']);
@@ -510,7 +569,10 @@ const got=n=>{need.delete(n);if(!need.size&&window.hideSplash)hideSplash()};
   }else if(!session){const r=await sb.auth.signInAnonymously();session=r.data&&r.data.session}
   uid=session?session.user.id:'guest';
   db=makeDb(sb);
-  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='categories')syncCats();seen[c]=1;pruneCart();softRender();got(c)},()=>{got(c)}));
+  if(window.MGMT_URL&&window.MGMT_KEY&&window.supabase){MG.c=window.supabase.createClient(window.MGMT_URL,window.MGMT_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});need.add('catalog');loadCatalog().then(trackRefresh);
+   setInterval(()=>{if(document.visibilityState==='visible'){loadCatalog();if(tab==='cart')trackRefresh()}},60000);
+   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){loadCatalog();trackRefresh()}})}
+  ['products','combos','promos','ads','categories'].forEach(c=>db.collection(c).onSnapshot(s=>{const arr=s.docs.map(d=>({id:d.id,...d.data()}));if(c==='products')S.rawP=arr;else if(c==='combos')S.rawC=arr;else S[c]=arr;if(c==='categories')syncCats();if(c==='products'||c==='combos'){rebuild();if(MG.state==='off'&&!MG.failed)seen[c]=1;pruneCart()}softRender();got(c)},()=>{got(c)}));
   db.collection('settings').doc('contact').onSnapshot(s=>{S.contact=s.exists?s.data():{};softRender();got('contact')},()=>{got('contact')});
   db.collection('settings').doc('theme').onSnapshot(s=>{S.theme=s.exists?s.data():{};softRender();got('theme')},()=>{got('theme')});
   db.collection('orders').onSnapshot(s=>{S.orders=s.docs.map(d=>({id:d.id,...d.data()}));S.mine=S.orders.filter(o=>o.uid===uid).sort((a,b)=>a.ts-b.ts);softRender();got('orders')},()=>{got('orders')});
