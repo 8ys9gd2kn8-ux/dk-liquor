@@ -15,7 +15,7 @@ window.addEventListener('storage',e=>{if(e.key===CART_KEY){loadCart();softRender
 const CXR=['Changed my mind','Ordered by mistake','Need to change items, quantity or address','Delivery would take too long','Found a better price elsewhere','Payment or budget problem','Other'];
 const CANCELABLE=['New','Confirmed'];
 let cxl=null;
-const KEEP_IDS=['cn','cp','cr','ca','cnn','tkp','tkc','sp','sw','sm','sh','sd','pn','pp','pr','pa','cxn'];
+const KEEP_IDS=['cwhen','cn','cp','cr','ca','cnn','tkp','tkc','sp','sw','sm','sh','sd','pn','pp','pr','pa','cxn'];
 const seen={};
 function pruneCart(){if(!seen.products||!seen.combos)return;let n=0;
  for(const k of Object.keys(cart)){const [t,id]=k.split(':');if(!(t==='p'?P(id):S.combos.find(x=>x.id===id))){delete cart[k];n++}}
@@ -77,6 +77,7 @@ function cartView(){const L=cartLines();
  <h2>Delivery details</h2><p class="mute">🛵 Delivery: ${esc(S.contact.delivery||'1–3 days')}</p><label>Full name</label><input id="cn" value="${esc(prof.name)}"><label>Phone</label><input id="cp" type="tel" value="${esc(prof.phone)}">
  <label>State / Region</label><input id="cr" value="${esc(prof.region)}"><label>Address</label><textarea id="ca" rows="2">${esc(prof.address)}</textarea>
  <label>Delivery notes (optional)</label><textarea id="cnn" rows="2" maxlength="300" placeholder="e.g. call on arrival, gate colour"></textarea>
+ ${typePicker()}
  <button class="btn" data-a="order">Place order</button>`:'';
  if(S.web.length)h+=`<h2>My orders</h2>`+S.web.map(webCard).join('');
  if(S.mine.length)h+=`<h2>${S.web.length?'Earlier orders':'My orders'}</h2>`+[...S.mine].reverse().map(o=>`<div class="card" style="margin-bottom:8px"><div class="row"><b>${m(o.total)}</b><span class="st">${o.status}</span></div><div class="mute">${new Date(o.ts).toLocaleDateString()} · ${o.lines.map(l=>l.q+'× '+esc(l.n)).join(', ')}</div>${o.status==='Cancelled'&&o.cancelReason?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(cxText(o))}</div>`:''}<div class="row" style="margin-top:6px">${wa()?`<a href="${wa('Hello D&K Beverages, I need help with my order #'+o.id.slice(-6))}" target="_blank" rel="noopener" style="font-size:13px;font-weight:600;color:#128c7e">💬 Need help with this order?</a>`:'<span></span>'}${CANCELABLE.includes(o.status)?`<button class="btn sm ghost" data-a="cxopen" data-o="${o.id}">Cancel order</button>`:''}</div></div>`).join('');
@@ -410,6 +411,7 @@ document.addEventListener('click',async ev=>{
  else if(a==='add'){cart[d.k]=(cart[d.k]||0)+1}
  else if(a==='rm'){cart[d.k]--;if(cart[d.k]<=0)delete cart[d.k]}
  else if(a==='rmall'){delete cart[d.k]}
+ else if(a==='ctype'){ckWhen=(($('#cwhen')||{}).value)||ckWhen;ckType=d.v==='urgent'||d.v==='scheduled'?d.v:'normal';ckIdem=null}
  else if(a==='trackadd'){const ph=($('#tkp')||{}).value||'',cd=(($('#tkc')||{}).value||'').trim().toUpperCase();if(!ph.trim()||!cd){msg='Enter your phone number and order code.'}else{
   try{const {data,error}=await MG.c.rpc('shop_track',{p_phone:ph,p_codes:[cd]});if(error)throw error;
    if(!data||!data.length)msg='No order matches that phone number and code. Please check and try again.';else{data.forEach(o=>{if(!TRK.some(t=>t.code===o.code))TRK.unshift({no:o.no,code:o.code,phone:ph})});saveTrk();await trackRefresh();msg='Order found.'}}
@@ -460,11 +462,13 @@ document.addEventListener('click',async ev=>{
   if(MG.state==='ok'){
    if(ordBusy)return;
    const have=new Set(cartLines().map(l=>l.k)),lines=Object.entries(cart).filter(([k])=>have.has(k)).map(([k,q])=>{const [t,id]=k.split(':');return{t,id,qty:q}});
-   const notes=(($('#cnn')||{}).value||'').trim(),sig=JSON.stringify([lines,o,notes]);
+   const notes=(($('#cnn')||{}).value||'').trim();
+   let when='';if(ckType==='scheduled'){ckWhen=(($('#cwhen')||{}).value)||ckWhen;const wd=new Date(ckWhen);if(!ckWhen||isNaN(wd)){msg='Please choose the date and time you want your order.';render();return}when=wd.toISOString()}
+   const sig=JSON.stringify([lines,o,notes,ckType,when]);
    if(!ckIdem||ckIdem.sig!==sig)ckIdem={sig,key:(window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)};
    ordBusy=true;
-   try{const {data,error}=await MG.c.rpc('shop_place_order',{p:{idem:ckIdem.key,...o,notes,lines}});if(error)throw error;
-    TRK.unshift({no:data.no,code:data.code,phone:o.phone});saveTrk();ckIdem=null;for(const k in cart)delete cart[k];
+   try{const {data,error}=await MG.c.rpc('shop_place_order',{p:{idem:ckIdem.key,...o,notes,lines,type:ckType,when}});if(error)throw error;
+    TRK.unshift({no:data.no,code:data.code,phone:o.phone});saveTrk();ckIdem=null;ckType='normal';ckWhen='';for(const k in cart)delete cart[k];
     msg='Order '+data.no+' placed! Your order code is '+data.code+'. Keep it: you can track or cancel your order here. The shop will confirm your payment.';
     await trackRefresh();softRender();loadCatalog()}
    catch(e){msg=String((e&&e.message)||'Could not place the order. Please check your connection and try again.');softRender();loadCatalog()}
@@ -522,7 +526,14 @@ function loginView(sb,err){
 
 /* ===== BRIDGE TO THE MANAGEMENT SYSTEM: prices, stock and orders live there ===== */
 const MG={state:(window.MGMT_URL&&window.MGMT_KEY)?'pending':'off',failed:false,cat:{products:[],combos:[]},c:null};
-const TRK_KEY='dk_track_v1';let TRK=[],ckIdem=null,ordBusy=false;
+const TRK_KEY='dk_track_v1';let TRK=[],ckIdem=null,ordBusy=false,ckType='normal',ckWhen='';
+const pad2=n=>String(n).padStart(2,'0'),dtl=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'T'+pad2(d.getHours())+':'+pad2(d.getMinutes());
+const fmtWhen=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+' at '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
+function typePicker(){if(MG.state!=='ok')return '';const lead=((MG.cfg&&MG.cfg.lead)||2),mn=new Date(Date.now()+lead*3600e3+60e3),mx=new Date(Date.now()+30*864e5);
+ const T=[['normal','Standard','Usual delivery time'],['urgent','Urgent','As fast as possible'],['scheduled','Scheduled','Pick a day and time']];
+ return `<label>When do you want it?</label><div class="otp">${T.map(([k,t,d])=>`<button type="button" class="${ckType===k?'on':''}" data-a="ctype" data-v="${k}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
+ ${ckType==='scheduled'?`<label>Delivery date and time</label><input id="cwhen" type="datetime-local" min="${dtl(mn)}" max="${dtl(mx)}" value="${esc(ckWhen)}"><div class="mute">At least ${lead} hours from now.</div>`:''}
+ ${ckType==='urgent'?'<div class="mute">We will prioritise your order. Urgent delivery may be charged by the shop.</div>':''}`}
 try{TRK=JSON.parse(localStorage.getItem(TRK_KEY)||'[]').filter(x=>x&&x.no&&x.code&&x.phone).slice(0,30)}catch(e){}
 S.web=[];S.rawP=[];S.rawC=[];S.catalog=[];
 const saveTrk=()=>{try{localStorage.setItem(TRK_KEY,JSON.stringify(TRK.slice(0,30)))}catch(e){}};
@@ -552,7 +563,7 @@ async function loadCatalog(){
  if(!MG.c)return;
  try{const tm=new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),7000));
   const {data,error}=await Promise.race([MG.c.rpc('shop_catalog'),tm]);if(error)throw error;
-  const nc={products:data.products||[],combos:data.combos||[]},sig=JSON.stringify(nc),was=MG.state;MG.live=true;
+  const nc={products:data.products||[],combos:data.combos||[]},sig=JSON.stringify(nc),was=MG.state;MG.live=true;MG.cfg={lead:+data.lead||2};
   try{localStorage.setItem(CAT_KEY,sig)}catch(e){}
   if(was==='ok'&&sig===MG.sig){MG.failed=false;got('catalog');return}
   MG.cat=nc;MG.sig=sig;S.catalog=MG.cat.products;MG.state='ok';MG.failed=false;seen.products=1;seen.combos=1;rebuild();pruneCart();softRender()}
@@ -564,7 +575,7 @@ async function trackRefresh(){
   out.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));const sg=JSON.stringify(out);if(sg!==MG.tsig){MG.tsig=sg;S.web=out;softRender()}}catch(e){}}
 function webCard(o){const L=(o.lines||[]).filter(l=>l.kind!=='component'),st=WIDX[o.status];
  return `<div class="card" style="margin-bottom:8px"><div class="row"><b>${esc(o.no)} · ${m(o.total)}</b><span class="st">${WSTAT[o.status]||esc(o.status)}</span></div>
- <div class="mute">${new Date(o.created_at).toLocaleDateString()} · Order code ${esc(o.code)}</div><div class="mute">${L.map(l=>(+l.qty)+'× '+esc(l.name)).join(', ')}</div>
+ <div class="mute">${new Date(o.created_at).toLocaleDateString()} · Order code ${esc(o.code)}</div>${o.classification==='urgent'?'<div><span class="otag u">Urgent</span></div>':o.classification==='scheduled'&&o.scheduled_for?`<div><span class="otag s">Scheduled · ${esc(fmtWhen(o.scheduled_for))}</span></div>`:''}<div class="mute">${L.map(l=>(+l.qty)+'× '+esc(l.name)).join(', ')}</div>
  ${st!=null?`<div class="stp">${WSTEP.map((t,i)=>`<span class="${i<=st?'on':''}"><i></i>${t}</span>`).join('')}</div>`:''}
  ${o.status==='cancelled'&&o.cancel?`<div class="mute" style="margin-top:4px">Cancelled · Reason: ${esc(o.cancel.detail||o.cancel.reason||'')}${o.cancel.note?' — '+esc(o.cancel.note):''}</div>${o.payment_status==='refund_pending'?'<div class="mute">Your refund is being processed.</div>':o.payment_status==='refunded'?'<div class="mute">Your payment was refunded.</div>':''}`:''}
  ${(o.events||[]).slice(-2).reverse().map(e=>`<div class="mute" style="margin-top:3px">• ${esc(e.message)}</div>`).join('')}
